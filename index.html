@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>電話当番報告アプリ</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Hiragino Kaku Gothic Pro', 'Meiryo', 'Yu Gothic', sans-serif;
+      background: #F0EEF8;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    /* ===== ヘッダー ===== */
+    .app-header {
+      background: linear-gradient(135deg, #5B4FCF, #8B5CF6);
+      color: white;
+      padding: 18px 28px;
+      box-shadow: 0 4px 16px rgba(91,79,207,0.4);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .app-header .header-text h1 {
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .app-header .header-text p {
+      font-size: 0.83rem;
+      opacity: 0.88;
+      margin-top: 3px;
+    }
+
+    /* Setup banner */
+    #setupBanner {
+      background: #FEF3C7;
+      border-left: 5px solid #F59E0B;
+      padding: 12px 20px;
+      font-size: 0.9rem;
+      color: #78350F;
+      display: none;
+      font-weight: 600;
+    }
+    #setupBanner code {
+      background: #FDE68A;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.85rem;
+    }
+
+    /* コンテナ */
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 24px 16px 70px;
+    }
+
+    /* ===== 月ナビ ===== */
+    .month-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .nav-btn {
+      background: #5B4FCF;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 22px;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-family: inherit;
+      color: white;
+      font-weight: 700;
+      transition: background 0.15s, transform 0.1s;
+      box-shadow: 0 3px 8px rgba(91,79,207,0.35);
+    }
+    .nav-btn:hover  { background: #4C3FBF; transform: translateY(-1px); }
+    .nav-btn:active { transform: translateY(0); }
+    .month-title {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: #3D2DA0;
+      min-width: 180px;
+      text-align: center;
+    }
+
+    /* ===== カレンダーカード ===== */
+    .calendar-card {
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 4px 20px rgba(91,79,207,0.15);
+      overflow: hidden;
+    }
+    .weekday-headers {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      background: #5B4FCF;
+    }
+    .weekday-header {
+      padding: 11px 6px;
+      text-align: center;
+      font-size: 0.87rem;
+      font-weight: 800;
+      color: rgba(255,255,255,0.85);
+    }
+    .weekday-header.sun { color: #FFB3C1; }
+    .weekday-header.sat { color: #A5D8FF; }
+
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+    }
+
+    /* セル */
+    .day-cell {
+      min-height: 84px;
+      border: 1px solid #EAE8F5;
+      padding: 7px 6px;
+      transition: background 0.12s;
+      position: relative;
+    }
+    .day-cell.clickable { cursor: pointer; }
+    .day-cell.clickable:hover { background: #EDE9FF; }
+    .day-cell.other-month { background: #F8F7FB; }
+    .day-cell.other-month .day-num { color: #C8C4DC; }
+
+    .day-num {
+      font-size: 0.9rem;
+      font-weight: 800;
+      color: #2D2A40;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      margin-bottom: 4px;
+    }
+    .day-cell.sun:not(.other-month) .day-num { color: #DC2626; }
+    .day-cell.sat:not(.other-month) .day-num { color: #2563EB; }
+    .day-cell.today .day-num {
+      background: #5B4FCF;
+      color: white !important;
+      box-shadow: 0 2px 8px rgba(91,79,207,0.5);
+    }
+
+    /* ステータスタグ */
+    .cell-status { display: flex; flex-direction: column; gap: 2px; }
+    .status-tag {
+      font-size: 0.62rem;
+      padding: 2px 5px;
+      border-radius: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+      font-weight: 700;
+    }
+    .tag-no-call    { background: #BBF7D0; color: #14532D; }
+    .tag-abuse      { background: #FECACA; color: #7F1D1D; }
+    .tag-planning   { background: #FDE68A; color: #78350F; }
+    .tag-support    { background: #FBCFE8; color: #831843; }
+    .tag-other      { background: #DDD6FE; color: #4C1D95; }
+    .tag-unreported { background: #FED7AA; color: #7C2D12; font-size: 0.58rem; font-weight: 700; }
+
+    /* ===== セクションカード ===== */
+    .section-card {
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 4px 20px rgba(91,79,207,0.12);
+      margin-top: 22px;
+      overflow: hidden;
+    }
+    .section-header {
+      padding: 15px 22px;
+      font-weight: 800;
+      font-size: 1rem;
+      color: white;
+      background: linear-gradient(90deg, #5B4FCF, #7C6FE0);
+    }
+
+    /* サマリーテーブル */
+    .summary-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.87rem;
+    }
+    .summary-table th {
+      background: #EDE9FF;
+      padding: 10px 15px;
+      text-align: left;
+      border-bottom: 2px solid #D4CEF5;
+      font-weight: 800;
+      color: #3D2DA0;
+    }
+    .summary-table td {
+      padding: 10px 15px;
+      border-bottom: 1px solid #F0EEF8;
+      vertical-align: middle;
+    }
+    .summary-table tr.clickable-row:hover td { background: #EDE9FF; cursor: pointer; }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 12px;
+      font-size: 0.78rem;
+      margin: 2px;
+      font-weight: 700;
+    }
+    .badge-green  { background: #BBF7D0; color: #14532D; }
+    .badge-red    { background: #FECACA; color: #7F1D1D; }
+    .badge-yellow { background: #FDE68A; color: #78350F; }
+    .badge-pink   { background: #FBCFE8; color: #831843; }
+    .badge-gray   { background: #DDD6FE; color: #4C1D95; }
+
+    /* 未入力警告 */
+    .unreported-bar {
+      display: none;
+      background: #FEF3C7;
+      border: 2px solid #F59E0B;
+      border-radius: 12px;
+      padding: 11px 18px;
+      font-size: 0.88rem;
+      color: #78350F;
+      margin-top: 16px;
+      font-weight: 600;
+    }
+    .unreported-bar strong { color: #B45309; }
+
+    /* ===== モーダル ===== */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(30,20,60,0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      padding: 16px;
+    }
+    .modal-overlay.hidden { display: none; }
+
+    .modal {
+      background: white;
+      border-radius: 20px;
+      padding: 28px 28px 24px;
+      width: 100%;
+      max-width: 510px;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(30,20,60,0.3);
+      animation: modalIn 0.2s ease-out;
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.94) translateY(-10px); }
+      to   { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+      padding-bottom: 14px;
+      border-bottom: 3px solid #EDE9FF;
+    }
+    .modal-title { font-size: 1.08rem; font-weight: 800; color: #3D2DA0; }
+    .modal-close {
+      background: #EDE9FF;
+      border: none;
+      font-size: 1.1rem;
+      cursor: pointer;
+      color: #5B4FCF;
+      line-height: 1;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-weight: 700;
+    }
+    .modal-close:hover { background: #DDD6FE; }
+
+    .form-label {
+      font-size: 0.86rem;
+      font-weight: 800;
+      color: #3D2DA0;
+      margin-bottom: 9px;
+      display: block;
+    }
+    .options-list { list-style: none; margin-bottom: 20px; }
+    .option-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 15px;
+      border-radius: 12px;
+      border: 2px solid #E8E5F5;
+      margin-bottom: 7px;
+      cursor: pointer;
+      transition: border-color 0.13s, background 0.13s;
+      user-select: none;
+    }
+    .option-item:hover { background: #EDE9FF; border-color: #A5B4FC; }
+    .option-item.selected { border-color: #5B4FCF; background: #EDE9FF; }
+    .option-item input[type=checkbox] { width: 18px; height: 18px; cursor: pointer; accent-color: #5B4FCF; }
+    .option-item .opt-label { cursor: pointer; font-size: 0.93rem; flex: 1; font-weight: 600; color: #1a1a2e; }
+
+    .form-group { margin-bottom: 16px; }
+    .form-input {
+      width: 100%;
+      padding: 11px 13px;
+      border: 2px solid #D4CEF5;
+      border-radius: 10px;
+      font-size: 0.92rem;
+      font-family: inherit;
+      color: #1a1a2e;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .form-input:focus {
+      outline: none;
+      border-color: #5B4FCF;
+      box-shadow: 0 0 0 3px rgba(91,79,207,0.18);
+    }
+    textarea.form-input { resize: vertical; min-height: 80px; }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 2px solid #F0EEF8;
+    }
+    .btn {
+      padding: 10px 22px;
+      border-radius: 10px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-family: inherit;
+      font-weight: 800;
+      transition: filter 0.12s, transform 0.1s;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.18);
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:hover  { filter: brightness(0.92); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary   { background: #5B4FCF; color: white; }
+    .btn-secondary { background: #EDE9FF; color: #3D2DA0; box-shadow: none; border: 2px solid #C4BCF0; }
+    .btn-danger    { background: #DC2626; color: white; }
+
+    /* 接続ステータス */
+    .conn-pill {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      box-shadow: 0 3px 12px rgba(0,0,0,0.18);
+      z-index: 100;
+      transition: background 0.3s;
+    }
+    .conn-ok      { background: #BBF7D0; color: #14532D; }
+    .conn-error   { background: #FECACA; color: #7F1D1D; }
+    .conn-loading { background: #EDE9FF; color: #4C1D95; }
+
+    /* スピナー */
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid #C4BCF0;
+      border-top-color: #5B4FCF;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 5px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ===== 統計セクション ===== */
+    .stats-body { padding: 20px 22px 24px; }
+
+    .stats-subtitle {
+      font-size: 0.93rem;
+      font-weight: 800;
+      color: #3D2DA0;
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 3px solid #DDD6FE;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* 月別棒グラフ */
+    .monthly-stats { display: flex; flex-direction: column; gap: 10px; }
+    .stat-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.88rem;
+    }
+    .stat-label {
+      flex: 0 0 auto;
+      width: 220px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 700;
+      color: #2D2A40;
+    }
+    .stat-bar-wrap {
+      flex: 1;
+      background: #EDE9FF;
+      border-radius: 8px;
+      height: 18px;
+      overflow: hidden;
+      min-width: 80px;
+    }
+    .stat-bar {
+      height: 100%;
+      border-radius: 8px;
+      transition: width 0.5s ease;
+    }
+    .stat-count {
+      font-weight: 800;
+      min-width: 48px;
+      text-align: right;
+      font-size: 0.92rem;
+    }
+
+    /* 年ナビ */
+    .year-nav { display: flex; align-items: center; gap: 8px; }
+    .year-nav button {
+      background: #5B4FCF;
+      border: none;
+      border-radius: 8px;
+      padding: 4px 12px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-family: inherit;
+      color: white;
+      font-weight: 800;
+      transition: background 0.15s;
+    }
+    .year-nav button:hover { background: #4C3FBF; }
+    .year-nav span {
+      font-size: 0.92rem;
+      font-weight: 800;
+      color: #3D2DA0;
+      min-width: 60px;
+      text-align: center;
+    }
+
+    /* ===== 年間集計チップ ===== */
+    .annual-total-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .annual-total-chip {
+      border-radius: 16px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.1);
+    }
+    .chip-no-call   { background: #DCFCE7; border-left: 6px solid #16A34A; }
+    .chip-abuse     { background: #FEE2E2; border-left: 6px solid #DC2626; }
+    .chip-planning  { background: #FEF3C7; border-left: 6px solid #D97706; }
+    .chip-support   { background: #FCE7F3; border-left: 6px solid #DB2777; }
+    .chip-other     { background: #EDE9FE; border-left: 6px solid #7C3AED; }
+
+    .chip-label {
+      font-size: 0.79rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .chip-no-call   .chip-label { color: #14532D; }
+    .chip-abuse     .chip-label { color: #7F1D1D; }
+    .chip-planning  .chip-label { color: #78350F; }
+    .chip-support   .chip-label { color: #831843; }
+    .chip-other     .chip-label { color: #4C1D95; }
+
+    .chip-count {
+      font-size: 2.2rem;
+      font-weight: 900;
+      line-height: 1.1;
+      margin-top: 4px;
+    }
+    .chip-no-call   .chip-count { color: #16A34A; }
+    .chip-abuse     .chip-count { color: #DC2626; }
+    .chip-planning  .chip-count { color: #D97706; }
+    .chip-support   .chip-count { color: #DB2777; }
+    .chip-other     .chip-count { color: #7C3AED; }
+
+    .chip-unit {
+      font-size: 0.77rem;
+      font-weight: 600;
+      color: #666;
+    }
+
+    /* ===== 年間詳細テーブル ===== */
+    .table-scroll { overflow-x: auto; margin-top: 4px; border-radius: 10px; border: 2px solid #DDD6FE; }
+    .annual-detail-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+      min-width: 640px;
+    }
+    .annual-detail-table th {
+      background: #5B4FCF;
+      color: white;
+      padding: 9px 11px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 0.81rem;
+      white-space: nowrap;
+    }
+    .annual-detail-table th:first-child { text-align: left; min-width: 160px; }
+    .annual-detail-table td {
+      padding: 9px 11px;
+      text-align: center;
+      border-bottom: 1px solid #F0EEF8;
+      font-weight: 600;
+      color: #444;
+    }
+    .annual-detail-table td:first-child {
+      text-align: left;
+      font-weight: 700;
+      color: #2D2A40;
+      white-space: nowrap;
+    }
+    .annual-detail-table tbody tr:hover td { background: #EDE9FF; }
+    .annual-detail-table .zero { color: #C4BCF0; font-weight: 500; }
+    .annual-detail-table tfoot td {
+      background: #EDE9FF;
+      font-weight: 800;
+      color: #3D2DA0;
+      border-top: 3px solid #5B4FCF;
+      border-bottom: none;
+    }
+    .annual-detail-table tfoot td:first-child { color: #3D2DA0; }
+
+    /* グラフ */
+    .chart-wrap { position: relative; height: 290px; margin-top: 14px; }
+
+    /* ===== レスポンシブ ===== */
+    @media (max-width: 600px) {
+      .day-cell { min-height: 64px; padding: 4px 3px; }
+      .day-num  { font-size: 0.82rem; width: 24px; height: 24px; }
+      .status-tag { font-size: 0.56rem; }
+      .modal { padding: 20px 16px 18px; }
+      .month-title { font-size: 1.22rem; min-width: 145px; }
+      .annual-total-grid { grid-template-columns: repeat(2, 1fr); }
+      .stat-label { width: 140px; font-size: 0.8rem; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="setupBanner">
+  ⚠️ <strong>Firebase設定が必要です。</strong>
+  同封の「セットアップ手順.txt」を参照し、<code>index.html</code> の Firebase設定値を入力してください。現在はデモモードで動作しています。
+</div>
+
+<header class="app-header">
+  <div class="header-text">
+    <h1>📞 電話当番報告</h1>
+    <p>毎日の電話受信状況を記録・共有します</p>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- 月ナビゲーション -->
+  <div class="month-nav">
+    <button class="nav-btn" id="prevMonth">&#8249; 前月</button>
+    <div class="month-title" id="monthTitle">読み込み中...</div>
+    <button class="nav-btn" id="nextMonth">翌月 &#8250;</button>
+  </div>
+
+  <!-- カレンダー -->
+  <div class="calendar-card">
+    <div class="weekday-headers">
+      <div class="weekday-header sun">日</div>
+      <div class="weekday-header">月</div>
+      <div class="weekday-header">火</div>
+      <div class="weekday-header">水</div>
+      <div class="weekday-header">木</div>
+      <div class="weekday-header">金</div>
+      <div class="weekday-header sat">土</div>
+    </div>
+    <div class="calendar-grid" id="calendarGrid"></div>
+  </div>
+
+  <!-- 未入力警告 -->
+  <div class="unreported-bar" id="unreportedBar">
+    <strong>⚠️ 未入力の日があります：</strong>
+    <span id="unreportedDates"></span>
+  </div>
+
+  <!-- 当月報告一覧 -->
+  <div class="section-card" id="summaryCard" style="display:none">
+    <div class="section-header">📋 当月の報告一覧</div>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>日付</th><th>曜日</th><th>報告内容</th><th>備考</th><th>入力者</th>
+        </tr>
+      </thead>
+      <tbody id="summaryBody"></tbody>
+    </table>
+  </div>
+
+  <!-- 統計 -->
+  <div class="section-card" id="statsCard" style="margin-top:22px">
+    <div class="section-header">📊 統計・集計</div>
+    <div class="stats-body">
+
+      <!-- 当月集計 -->
+      <div class="stats-subtitle">
+        📅 当月の集計
+        <span style="font-size:0.88rem;color:#5B4FCF" id="statsMonthLabel"></span>
+      </div>
+      <div class="monthly-stats" id="monthlyStats"></div>
+
+      <!-- 年間集計（件数ベース） -->
+      <div class="stats-subtitle" style="margin-top:32px">
+        🗓️ 年間集計（件数ベース）
+        <div class="year-nav">
+          <button id="prevYearTotal">&#8249;</button>
+          <span id="totalYearLabel"></span>
+          <button id="nextYearTotal">&#8250;</button>
+        </div>
+      </div>
+
+      <!-- 合計チップ -->
+      <div class="annual-total-grid" id="annualTotalGrid"></div>
+
+      <!-- 月別×種別テーブル -->
+      <div class="table-scroll">
+        <table class="annual-detail-table">
+          <thead id="annualDetailHead"></thead>
+          <tbody id="annualDetailBody"></tbody>
+          <tfoot id="annualDetailFoot"></tfoot>
+        </table>
+      </div>
+
+      <!-- 月別推移グラフ -->
+      <div class="stats-subtitle" style="margin-top:32px">
+        📈 月別推移グラフ
+        <div class="year-nav">
+          <button id="prevYear">&#8249;</button>
+          <span id="chartYearLabel"></span>
+          <button id="nextYear">&#8250;</button>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="annualChart"></canvas>
+      </div>
+
+    </div>
+  </div>
+
+</div><!-- /container -->
+
+<!-- 入力モーダル -->
+<div class="modal-overlay hidden" id="modalOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">報告入力</div>
+      <button class="modal-close" id="modalClose" title="閉じる">✕</button>
+    </div>
+
+    <label class="form-label">📞 電話受信状況（複数選択可）</label>
+    <ul class="options-list" id="optionsList"></ul>
+
+    <div class="form-group">
+      <label class="form-label" for="noteInput">📝 備考（任意）</label>
+      <textarea class="form-input" id="noteInput" placeholder="特記事項があれば入力してください"></textarea>
+      <p style="font-size:0.8rem;color:#B45309;margin-top:6px;font-weight:600;">
+        ⚠️ 個人を特定できる情報（氏名・住所等）は記入しないでください。
+      </p>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="reporterInput">👤 入力者名（任意）</label>
+      <input type="text" class="form-input" id="reporterInput" placeholder="お名前">
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="modalCancel">キャンセル</button>
+      <button class="btn btn-danger" id="deleteBtn" style="display:none">削除</button>
+      <button class="btn btn-primary" id="saveBtn">保存する</button>
+    </div>
+  </div>
+</div>
+
+<!-- 接続状態 -->
+<div class="conn-pill conn-loading" id="connPill">
+  <span class="spinner"></span>接続中...
+</div>
+
+<script>
+// ========================================================
+// Firebase 設定
+// ========================================================
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC7vuZFKeHjnt_Z3mPOIGId8gV1698CYao",
+  authDomain: "denwa-toban-report.firebaseapp.com",
+  projectId: "denwa-toban-report",
+  storageBucket: "denwa-toban-report.firebasestorage.app",
+  messagingSenderId: "416564829020",
+  appId: "1:416564829020:web:922f2f88b6cc78c3297f99",
+  measurementId: "G-ERKFC0EC9L"
+};
+
+const OPTIONS = [
+  { id: 'no_call',  label: '⓪電話無し',                                             short: '⓪電話無し',     tagClass: 'tag-no-call',  badgeClass: 'badge-green',  chipClass: 'chip-no-call',  barColor: '#16A34A' },
+  { id: 'abuse',    label: '①広川町の虐待通報（相談）',                               short: '①虐待通報',     tagClass: 'tag-abuse',    badgeClass: 'badge-red',    chipClass: 'chip-abuse',    barColor: '#DC2626' },
+  { id: 'planning', label: '②計画相談・自立生活援助・地域移行・地域定着の緊急案件',   short: '②計画相談等',   tagClass: 'tag-planning', badgeClass: 'badge-yellow', chipClass: 'chip-planning', barColor: '#D97706' },
+  { id: 'support',  label: '③地域生活支援拠点の緊急案件',                             short: '③地域生活支援', tagClass: 'tag-support',  badgeClass: 'badge-pink',   chipClass: 'chip-support',  barColor: '#DB2777' },
+  { id: 'other',    label: '④その他（個人宛等）',                                     short: '④その他',       tagClass: 'tag-other',    badgeClass: 'badge-gray',   chipClass: 'chip-other',    barColor: '#7C3AED' },
+];
+
+const WEEKDAYS = ['日','月','火','水','木','金','土'];
+
+const GRAPH_COLORS = {
+  no_call:  '#16A34A',
+  abuse:    '#DC2626',
+  planning: '#D97706',
+  support:  '#DB2777',
+  other:    '#7C3AED',
+};
+
+let currentYear, currentMonth;
+let reportsCache = {};
+let unsubListener = null;
+let db = null;
+let configured = false;
+let currentDateStr = null;
+
+let chartYear  = new Date().getFullYear();
+let totalYear  = new Date().getFullYear();
+let annualChart = null;
+let annualCache = {};
+let totalCache  = {};
+
+function init() {
+  const today = new Date();
+  currentYear  = today.getFullYear();
+  currentMonth = today.getMonth();
+
+  if (FIREBASE_CONFIG.apiKey === 'YOUR_API_KEY') {
+    document.getElementById('setupBanner').style.display = 'block';
+    setConnPill('error', '⚠️ Firebase未設定');
+    configured = false;
+  } else {
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.firestore();
+    configured = true;
+  }
+  bindEvents();
+  renderCalendar();
+  loadMonthData();
+}
+
+function bindEvents() {
+  document.getElementById('prevMonth').addEventListener('click', () => changeMonth(-1));
+  document.getElementById('nextMonth').addEventListener('click', () => changeMonth(+1));
+  document.getElementById('prevYear').addEventListener('click', () => changeChartYear(-1));
+  document.getElementById('nextYear').addEventListener('click', () => changeChartYear(+1));
+  document.getElementById('prevYearTotal').addEventListener('click', () => changeTotalYear(-1));
+  document.getElementById('nextYearTotal').addEventListener('click', () => changeTotalYear(+1));
+  document.getElementById('modalClose').addEventListener('click', closeModal);
+  document.getElementById('modalCancel').addEventListener('click', closeModal);
+  document.getElementById('modalOverlay').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeModal();
+  });
+  document.getElementById('saveBtn').addEventListener('click', saveReport);
+  document.getElementById('deleteBtn').addEventListener('click', deleteReport);
+}
+
+function changeMonth(delta) {
+  currentMonth += delta;
+  if (currentMonth < 0)  { currentMonth = 11; currentYear--; }
+  if (currentMonth > 11) { currentMonth = 0;  currentYear++; }
+  reportsCache = {};
+  if (unsubListener) { unsubListener(); unsubListener = null; }
+  renderCalendar();
+  loadMonthData();
+}
+
+// ---- カレンダー描画 -----------------------------------------------
+function renderCalendar() {
+  document.getElementById('monthTitle').textContent =
+    `${currentYear}年${currentMonth + 1}月`;
+
+  const grid = document.getElementById('calendarGrid');
+  grid.innerHTML = '';
+
+  const firstDow   = new Date(currentYear, currentMonth, 1).getDay();
+  const daysInMon  = new Date(currentYear, currentMonth + 1, 0).getDate();
+  const daysInPrev = new Date(currentYear, currentMonth, 0).getDate();
+  const todayStr   = fmtDate(new Date());
+
+  const cells = [];
+  for (let i = firstDow - 1; i >= 0; i--)
+    cells.push({ day: daysInPrev - i, other: true, dateStr: null });
+  for (let d = 1; d <= daysInMon; d++) {
+    cells.push({ day: d, other: false,
+      dateStr: `${currentYear}-${pad(currentMonth+1)}-${pad(d)}` });
+  }
+  const tail = (7 - cells.length % 7) % 7;
+  for (let i = 1; i <= tail; i++)
+    cells.push({ day: i, other: true, dateStr: null });
+
+  cells.forEach(({ day, other, dateStr }, idx) => {
+    const dow  = idx % 7;
+    const cell = document.createElement('div');
+    cell.className = 'day-cell' +
+      (other ? ' other-month' : ' clickable') +
+      (dow === 0 ? ' sun' : dow === 6 ? ' sat' : '') +
+      (dateStr === todayStr ? ' today' : '');
+
+    const numEl = document.createElement('div');
+    numEl.className = 'day-num';
+    numEl.textContent = day;
+    cell.appendChild(numEl);
+
+    const statusEl = document.createElement('div');
+    statusEl.className = 'cell-status';
+    if (dateStr) statusEl.id = `cs-${dateStr}`;
+    cell.appendChild(statusEl);
+
+    if (!other && dateStr) {
+      cell.addEventListener('click', () => openModal(dateStr));
+      refreshCellStatus(dateStr);
+    }
+    grid.appendChild(cell);
+  });
+
+  updateUnreportedBar();
+  updateSummary();
+}
+
+function refreshCellStatus(dateStr) {
+  const el = document.getElementById(`cs-${dateStr}`);
+  if (!el) return;
+  el.innerHTML = '';
+  const report = reportsCache[dateStr];
+  const isPast = dateStr < fmtDate(new Date());
+
+  if (!report) {
+    if (isPast) {
+      const t = document.createElement('span');
+      t.className = 'status-tag tag-unreported';
+      t.textContent = '未入力';
+      el.appendChild(t);
+    }
+    return;
+  }
+  (report.options || []).forEach(optId => {
+    const opt = OPTIONS.find(o => o.id === optId);
+    if (!opt) return;
+    const t = document.createElement('span');
+    t.className = `status-tag ${opt.tagClass}`;
+    t.textContent = opt.short;
+    el.appendChild(t);
+  });
+}
+
+// ---- データ読み込み -----------------------------------------------
+function loadMonthData() {
+  if (!configured) return;
+  const startStr = `${currentYear}-${pad(currentMonth+1)}-01`;
+  const endStr   = `${currentYear}-${pad(currentMonth+1)}-31`;
+  setConnPill('loading', '<span class="spinner"></span>接続中...');
+
+  unsubListener = db.collection('reports')
+    .orderBy(firebase.firestore.FieldPath.documentId())
+    .startAt(startStr).endAt(endStr)
+    .onSnapshot(snap => {
+      reportsCache = {};
+      snap.forEach(doc => { reportsCache[doc.id] = doc.data(); });
+      const days = new Date(currentYear, currentMonth+1, 0).getDate();
+      for (let d = 1; d <= days; d++)
+        refreshCellStatus(`${currentYear}-${pad(currentMonth+1)}-${pad(d)}`);
+      updateUnreportedBar();
+      updateSummary();
+      updateMonthlyStats();
+      loadAnnualData();
+      loadAnnualTotalData();
+      setConnPill('ok', '✅ 接続済み');
+    }, err => {
+      console.error(err);
+      setConnPill('error', '❌ 接続エラー');
+    });
+}
+
+// ---- 未入力警告 ---------------------------------------------------
+function updateUnreportedBar() {
+  const todayStr = fmtDate(new Date());
+  const days = new Date(currentYear, currentMonth+1, 0).getDate();
+  const list = [];
+  for (let d = 1; d <= days; d++) {
+    const ds = `${currentYear}-${pad(currentMonth+1)}-${pad(d)}`;
+    if (ds >= todayStr || reportsCache[ds]) continue;
+    const dow = new Date(ds + 'T00:00:00').getDay();
+    list.push(`${d}日(${WEEKDAYS[dow]})`);
+  }
+  const bar = document.getElementById('unreportedBar');
+  if (list.length > 0) {
+    document.getElementById('unreportedDates').textContent = list.join('、');
+    bar.style.display = 'block';
+  } else {
+    bar.style.display = 'none';
+  }
+}
+
+// ---- 月次サマリー -------------------------------------------------
+function updateSummary() {
+  const tbody = document.getElementById('summaryBody');
+  tbody.innerHTML = '';
+  const days = new Date(currentYear, currentMonth+1, 0).getDate();
+  let count = 0;
+  for (let d = 1; d <= days; d++) {
+    const ds = `${currentYear}-${pad(currentMonth+1)}-${pad(d)}`;
+    const r  = reportsCache[ds];
+    if (!r) continue;
+    count++;
+    const dow = WEEKDAYS[new Date(ds + 'T00:00:00').getDay()];
+    const badges = (r.options || []).map(id => {
+      const opt = OPTIONS.find(o => o.id === id);
+      return opt ? `<span class="badge ${opt.badgeClass}">${opt.label}</span>` : '';
+    }).join('');
+    const tr = document.createElement('tr');
+    tr.className = 'clickable-row';
+    tr.innerHTML = `
+      <td><strong>${d}日</strong></td>
+      <td>${dow}</td>
+      <td>${badges || '―'}</td>
+      <td>${escHtml(r.note || '')}</td>
+      <td>${escHtml(r.updated_by || '')}</td>
+    `;
+    tr.addEventListener('click', () => openModal(ds));
+    tbody.appendChild(tr);
+  }
+  document.getElementById('summaryCard').style.display = count > 0 ? 'block' : 'none';
+}
+
+// ---- モーダル -----------------------------------------------------
+function openModal(dateStr) {
+  currentDateStr = dateStr;
+  const dt  = new Date(dateStr + 'T00:00:00');
+  const dow = WEEKDAYS[dt.getDay()];
+  document.getElementById('modalTitle').textContent =
+    `${dt.getFullYear()}年${dt.getMonth()+1}月${dt.getDate()}日（${dow}）の報告`;
+
+  const report   = reportsCache[dateStr] || {};
+  const selected = report.options || [];
+
+  const list = document.getElementById('optionsList');
+  list.innerHTML = '';
+  OPTIONS.forEach(opt => {
+    const checked = selected.includes(opt.id);
+    const li = document.createElement('li');
+    li.className = 'option-item' + (checked ? ' selected' : '');
+    li.innerHTML = `
+      <input type="checkbox" id="cb-${opt.id}" value="${opt.id}" ${checked ? 'checked' : ''}>
+      <label class="opt-label" for="cb-${opt.id}">${opt.label}</label>
+    `;
+    li.addEventListener('click', e => {
+      const cb = li.querySelector('input');
+      if (e.target !== cb) cb.checked = !cb.checked;
+      li.classList.toggle('selected', cb.checked);
+    });
+    list.appendChild(li);
+  });
+
+  document.getElementById('noteInput').value     = report.note || '';
+  document.getElementById('reporterInput').value =
+    report.updated_by || localStorage.getItem('reporterName') || '';
+  document.getElementById('deleteBtn').style.display =
+    reportsCache[dateStr] ? 'inline-block' : 'none';
+
+  document.getElementById('modalOverlay').classList.remove('hidden');
+  document.getElementById('noteInput').focus();
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.add('hidden');
+  currentDateStr = null;
+}
+
+async function saveReport() {
+  if (!currentDateStr) return;
+  const checked  = [...document.querySelectorAll('#optionsList input:checked')];
+  const opts     = checked.map(cb => cb.value);
+  const note     = document.getElementById('noteInput').value.trim();
+  const reporter = document.getElementById('reporterInput').value.trim();
+
+  if (opts.length === 0) {
+    if (!confirm('選択肢が選ばれていません。このまま保存しますか？')) return;
+  }
+  if (!configured) {
+    alert('Firebase設定が完了していません。\nセットアップ手順.txt を参照してください。');
+    return;
+  }
+
+  const btn = document.getElementById('saveBtn');
+  btn.disabled = true; btn.textContent = '保存中...';
+
+  try {
+    await db.collection('reports').doc(currentDateStr).set({
+      options:    opts,
+      note:       note,
+      updated_by: reporter,
+      updated_at: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+    if (reporter) localStorage.setItem('reporterName', reporter);
+    closeModal();
+  } catch (e) {
+    alert('保存に失敗しました。\n' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '保存する';
+  }
+}
+
+async function deleteReport() {
+  if (!currentDateStr || !configured) return;
+  if (!confirm('この日の報告を削除しますか？')) return;
+  try {
+    await db.collection('reports').doc(currentDateStr).delete();
+    closeModal();
+  } catch (e) {
+    alert('削除に失敗しました。\n' + e.message);
+  }
+}
+
+// ---- 月別集計 -----------------------------------------------------
+function updateMonthlyStats() {
+  document.getElementById('statsMonthLabel').textContent =
+    `${currentYear}年${currentMonth+1}月`;
+
+  const counts = {};
+  OPTIONS.forEach(o => counts[o.id] = 0);
+  const days = new Date(currentYear, currentMonth+1, 0).getDate();
+  for (let d = 1; d <= days; d++) {
+    const r = reportsCache[`${currentYear}-${pad(currentMonth+1)}-${pad(d)}`];
+    if (!r) continue;
+    (r.options || []).forEach(id => { if (counts[id] !== undefined) counts[id]++; });
+  }
+
+  const maxVal = Math.max(...Object.values(counts), 1);
+  const container = document.getElementById('monthlyStats');
+  container.innerHTML = '';
+  OPTIONS.forEach(opt => {
+    const cnt = counts[opt.id];
+    const pct = Math.round((cnt / maxVal) * 100);
+    const row = document.createElement('div');
+    row.className = 'stat-row';
+    row.innerHTML = `
+      <div class="stat-label" title="${opt.label}">${opt.label}</div>
+      <div class="stat-bar-wrap">
+        <div class="stat-bar" style="width:${pct}%;background:${opt.barColor}"></div>
+      </div>
+      <div class="stat-count" style="color:${opt.barColor}">${cnt}件</div>
+    `;
+    container.appendChild(row);
+  });
+}
+
+// ---- 年間推移グラフ -----------------------------------------------
+function changeChartYear(delta) {
+  chartYear += delta;
+  annualCache = {};
+  loadAnnualData();
+}
+
+async function loadAnnualData() {
+  document.getElementById('chartYearLabel').textContent = `${chartYear}年`;
+  if (!configured) { renderAnnualChart({}); return; }
+  try {
+    const snap = await db.collection('reports')
+      .orderBy(firebase.firestore.FieldPath.documentId())
+      .startAt(`${chartYear}-01-01`).endAt(`${chartYear}-12-31`).get();
+    annualCache = {};
+    snap.forEach(doc => { annualCache[doc.id] = doc.data(); });
+  } catch (e) { console.error(e); }
+  renderAnnualChart(annualCache);
+}
+
+function renderAnnualChart(data) {
+  const monthlyCounts = {};
+  OPTIONS.forEach(o => { monthlyCounts[o.id] = Array(12).fill(0); });
+
+  Object.entries(data).forEach(([dateStr, r]) => {
+    const month = parseInt(dateStr.split('-')[1], 10) - 1;
+    (r.options || []).forEach(id => {
+      if (monthlyCounts[id]) monthlyCounts[id][month]++;
+    });
+  });
+
+  const labels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+  const datasets = OPTIONS.map(opt => ({
+    label:           opt.label,
+    data:            monthlyCounts[opt.id],
+    borderColor:     GRAPH_COLORS[opt.id],
+    backgroundColor: GRAPH_COLORS[opt.id] + '33',
+    tension:         0.3,
+    pointRadius:     5,
+    pointHoverRadius: 7,
+    fill:            false,
+    borderWidth:     2.5,
+  }));
+
+  const ctx = document.getElementById('annualChart').getContext('2d');
+  if (annualChart) annualChart.destroy();
+  annualChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { font: { size: 11, weight: '700' }, boxWidth: 14, padding: 12 }
+        },
+        tooltip: { mode: 'index', intersect: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { stepSize: 1, precision: 0, font: { weight: '600' } },
+          title: { display: true, text: '件数', font: { size: 12, weight: '700' }, color: '#3D2DA0' },
+          grid: { color: '#EDE9FF' }
+        },
+        x: {
+          ticks: { font: { size: 11, weight: '600' } },
+          grid: { color: '#F0EEF8' }
+        }
+      }
+    }
+  });
+}
+
+// ---- 年間集計（件数ベース）----------------------------------------
+function changeTotalYear(delta) {
+  totalYear += delta;
+  totalCache = {};
+  loadAnnualTotalData();
+}
+
+async function loadAnnualTotalData() {
+  document.getElementById('totalYearLabel').textContent = `${totalYear}年`;
+  if (!configured) { renderAnnualTotal({}); return; }
+  try {
+    const snap = await db.collection('reports')
+      .orderBy(firebase.firestore.FieldPath.documentId())
+      .startAt(`${totalYear}-01-01`).endAt(`${totalYear}-12-31`).get();
+    totalCache = {};
+    snap.forEach(doc => { totalCache[doc.id] = doc.data(); });
+  } catch (e) { console.error(e); }
+  renderAnnualTotal(totalCache);
+}
+
+function renderAnnualTotal(data) {
+  const monthlyCounts = Array.from({ length: 12 }, () => {
+    const o = {};
+    OPTIONS.forEach(opt => { o[opt.id] = 0; });
+    return o;
+  });
+
+  Object.entries(data).forEach(([dateStr, r]) => {
+    const month = parseInt(dateStr.split('-')[1], 10) - 1;
+    (r.options || []).forEach(id => {
+      if (monthlyCounts[month][id] !== undefined) monthlyCounts[month][id]++;
+    });
+  });
+
+  // 合計チップ
+  const grid = document.getElementById('annualTotalGrid');
+  grid.innerHTML = '';
+  OPTIONS.forEach(opt => {
+    const total = monthlyCounts.reduce((s, m) => s + m[opt.id], 0);
+    const chip = document.createElement('div');
+    chip.className = `annual-total-chip ${opt.chipClass}`;
+    chip.innerHTML = `
+      <div class="chip-label">${opt.label}</div>
+      <div class="chip-count">${total}</div>
+      <div class="chip-unit">件（${totalYear}年 合計）</div>
+    `;
+    grid.appendChild(chip);
+  });
+
+  // 月別詳細テーブル
+  const MONTH_LABELS = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+
+  // ヘッダー
+  let headHtml = '<tr><th>種別 \\ 月</th>';
+  MONTH_LABELS.forEach(m => { headHtml += `<th>${m}</th>`; });
+  headHtml += '<th>年計</th></tr>';
+  document.getElementById('annualDetailHead').innerHTML = headHtml;
+
+  // データ行
+  const tbody = document.getElementById('annualDetailBody');
+  tbody.innerHTML = '';
+  OPTIONS.forEach(opt => {
+    let rowTotal = 0;
+    let rowHtml = `<tr><td>${opt.label}</td>`;
+    monthlyCounts.forEach(mc => {
+      const cnt = mc[opt.id];
+      rowTotal += cnt;
+      if (cnt === 0) {
+        rowHtml += `<td class="zero">―</td>`;
+      } else {
+        rowHtml += `<td style="color:${opt.barColor};font-weight:800">${cnt}</td>`;
+      }
+    });
+    rowHtml += `<td style="color:${opt.barColor};font-weight:900;font-size:1rem">${rowTotal}</td></tr>`;
+    tbody.innerHTML += rowHtml;
+  });
+
+  // フッター（月計・総計）
+  let grandTotal = 0;
+  let footHtml = '<tr><td>月　計</td>';
+  for (let m = 0; m < 12; m++) {
+    const colTotal = OPTIONS.reduce((s, opt) => s + monthlyCounts[m][opt.id], 0);
+    grandTotal += colTotal;
+    footHtml += colTotal > 0
+      ? `<td>${colTotal}</td>`
+      : `<td style="color:#A5B4FC">―</td>`;
+  }
+  footHtml += `<td>${grandTotal}</td></tr>`;
+  document.getElementById('annualDetailFoot').innerHTML = footHtml;
+}
+
+// ---- ユーティリティ -----------------------------------------------
+function fmtDate(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+function pad(n) { return String(n).padStart(2, '0'); }
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function setConnPill(state, html) {
+  const el = document.getElementById('connPill');
+  el.className = 'conn-pill conn-' + state;
+  el.innerHTML = html;
+}
+
+init();
+</script>
+</body>
+</html>
